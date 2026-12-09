@@ -1,4 +1,4 @@
-# Leave Containers Open 1.0.0 (SPT 4.1.6)
+# Leave Containers Open 1.1.0 (SPT 4.1.6)
 
 English | [简体中文](README.zh-CN.md)
 
@@ -14,13 +14,16 @@ In vanilla Tarkov, exiting the loot screen automatically triggers a close intera
 - **No More Auto-Close Jump Scares**: Exiting the loot screen stays quiet—your character won't slam lids or zip bags shut behind you when you're trying to listen for movement.
 - **Manual Close Still Works**: Want to cover your tracks and leave a room looking untouched? You can still close any open container manually using the vanilla **Close** interaction option.
 - **Pairs Great with *SearchOpenContainers***: Since open containers stay open, installing DrakiaXYZ's *SearchOpenContainers* alongside this mod lets you re-search any open container directly without having to close it first.
-- **Fika Co-op Compatible**: Intercepts `InteractionContextHelper.OnContainerOpen` before `FikaPlayer`'s close callback (`LootableContainerInteractionHandler.Handle`), preventing both local closing and broadcasting `ContainerInteractionPacket(Close)` to other players.
-- **Trilingual `F12` Configuration Menu**: Supports **English** (default), **中文**, and **Русский**, with live enable/disable and **Restore Pose After Looting** toggles (preserves vanilla crouch-recovery after looting low containers).
+- **Fika Co-op Compatible & Anti-Stuck Safeguards**:
+  - Intercepts `InteractionContextHelper.OnContainerOpen` before `FikaPlayer`'s close callback (`LootableContainerInteractionHandler.Handle`), preventing both local closing and broadcasting `ContainerInteractionPacket(Close)` to other players.
+  - **Exclude Airdrop Crates** (enabled by default): keeps vanilla auto-close on airdrop crates to avoid co-op/interaction issues.
+  - **Stuck `Interacting` State Recovery**: if a container is still stuck in `EDoorState.Interacting` on inventory exit, falls back to the vanilla close callback; if you aim at a container stuck in `EDoorState.Interacting` for 5 seconds, automatically resets it to `EDoorState.Shut` and refreshes the interaction prompt.
+- **Trilingual `F12` Configuration Menu**: Supports **English** (default), **中文**, and **Русский**, with live enable/disable, **Restore Pose After Looting**, and **Exclude Airdrop Crates** toggles.
 
 ## Installation
 
 1. Close Escape from Tarkov.
-2. Download `LeaveContainersOpen-1.0.0.zip` from [Releases](https://github.com/SakurabaMio/SPT-LeaveContainersOpen/releases) and extract it into your SPT root folder (so `LeaveContainersOpen.dll` lands in `BepInEx\plugins\LeaveContainersOpen.dll`).
+2. Download `LeaveContainersOpen-1.1.0.zip` from [Releases](https://github.com/SakurabaMio/SPT-LeaveContainersOpen/releases) and extract it into your SPT root folder (so `LeaveContainersOpen.dll` lands in `BepInEx\plugins\LeaveContainersOpen.dll`).
 3. Launch the game and press `F12` → **Leave Containers Open** to customize settings live.
 
 ## Configuration (`F12`)
@@ -28,6 +31,7 @@ In vanilla Tarkov, exiting the loot screen automatically triggers a close intera
 - **Language (`English` / `中文` / `Русский`)**: Switch the F12 menu language live (defaults to `English`).
 - **Enable Leave Containers Open**: Toggle keeping lootable containers open when closing the inventory screen.
 - **Restore Pose After Looting**: Restore your pre-interaction stance height after exiting the loot screen when looting low containers (on by default to match vanilla behavior).
+- **Exclude Airdrop Crates**: Keep vanilla auto-close behavior for airdrop crates instead of leaving them open (on by default).
 
 ## Building from Source
 
@@ -37,7 +41,7 @@ Run in Windows PowerShell:
 .\build.ps1
 ```
 
-The compiled DLL is output to `artifacts\bin\LeaveContainersOpen.dll`, and `.\package.ps1` produces `artifacts\dist\LeaveContainersOpen-1.0.0.zip`.
+The compiled DLL is output to `artifacts\bin\LeaveContainersOpen.dll`, and `.\package.ps1` produces `artifacts\dist\LeaveContainersOpen-1.1.0.zip`.
 
 ## License
 

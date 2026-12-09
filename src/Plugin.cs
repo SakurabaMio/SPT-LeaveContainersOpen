@@ -6,14 +6,14 @@ using BepInEx.Configuration;
 using BepInEx.Logging;
 using HarmonyLib;
 
-[assembly: AssemblyVersion("1.0.0.0")]
-[assembly: AssemblyFileVersion("1.0.0.0")]
+[assembly: AssemblyVersion("1.1.0.0")]
+[assembly: AssemblyFileVersion("1.1.0.0")]
 [assembly: AssemblyTitle("Leave Containers Open")]
 [assembly: AssemblyCompany("SakurabaMio")]
 
 namespace LeaveContainersOpen
 {
-    [BepInPlugin(Id, "Leave Containers Open", "1.0.0")]
+    [BepInPlugin(Id, "Leave Containers Open", "1.1.0")]
     [BepInProcess("EscapeFromTarkov.exe")]
     public sealed class Plugin : BaseUnityPlugin
     {
@@ -22,6 +22,7 @@ namespace LeaveContainersOpen
         internal static ConfigEntry<string> Language;
         internal static ConfigEntry<bool> Enabled;
         internal static ConfigEntry<bool> RestorePoseAfterLooting;
+        internal static ConfigEntry<bool> ExcludeAirdrops;
 
         private static ManualLogSource _logger;
 
@@ -94,6 +95,19 @@ namespace LeaveContainersOpen
                 "搜刮较低容器（如旅行包、地埋箱）时角色会自动蹲下；关闭背包界面后自动恢复开箱前的站/蹲姿态高度（与原版行为一致）。取消勾选则在搜刮结束后保持蹲姿。",
                 "Restore your pre-interaction stance height after exiting the loot screen when looting low containers (matches vanilla behavior). Disable to remain crouched after looting.",
                 "Восстанавливать исходную высоту стойки после закрытия экрана лута, если персонаж присел для обыска низкого контейнера (как в оригинальной игре). Отключите, чтобы оставаться в приседе.");
+
+            ExcludeAirdrops = BindSetting(
+                "General",
+                "ExcludeAirdrops",
+                true,
+                "Keep vanilla auto-close behavior for airdrop crates instead of leaving them open. Helps prevent interaction issues with airdrops in co-op or without SearchOpenContainers.",
+                null,
+                70,
+                "常规", "General", "Основные",
+                "排除空投箱", "Exclude Airdrop Crates", "Исключить аирдропы",
+                "不对空投箱阻止自动关闭，使其保持原版搜完自动关闭的行为。可避免联机或未安装 SearchOpenContainers 时空投无法再次交互的问题。",
+                "Keep vanilla auto-close behavior for airdrop crates instead of leaving them open. Helps prevent interaction issues with airdrops in co-op or without SearchOpenContainers.",
+                "Сохранить стандартное автозакрытие для аирдропов вместо того, чтобы оставлять их открытыми. Помогает избежать проблем со взаимодействием в коопе или без SearchOpenContainers.");
         }
 
         private ConfigEntry<T> BindSetting<T>(
@@ -133,6 +147,8 @@ namespace LeaveContainersOpen
 
         private void Update()
         {
+            Patches.TickStuckRecovery();
+
             if (Interlocked.Exchange(ref _languageDirty, 0) == 0)
                 return;
 
@@ -148,6 +164,7 @@ namespace LeaveContainersOpen
         private void OnDestroy()
         {
             Config.SettingChanged -= OnSettingChanged;
+            Patches.ResetState();
 
             if (_harmony != null)
             {

@@ -1,4 +1,4 @@
-# Leave Containers Open 1.0.0 (SPT 4.1.6)
+# Leave Containers Open 1.1.0 (SPT 4.1.6)
 
 [English](README.md) | 简体中文
 
@@ -12,13 +12,16 @@
 - **消除自动关盖噪音干扰**：退出搜刮界面时不再自动发出合盖/拉链声，方便专注听声辨位。
 - **保留手动关闭**：原版交互菜单中的“关闭”按钮依然正常可用，需要掩盖行踪时随时可以手动关上。
 - **与 SearchOpenContainers 完美互补**：不会冲突，推荐搭配 DrakiaXYZ 的 `SearchOpenContainers` 使用，对保持打开的容器可直接再次按“搜索”而无需先关盖子。
-- **支持 Fika 联机**：拦截发生在 `FikaPlayer` 的关闭回调（`LootableContainerInteractionHandler.Handle`）执行前，客户端既不会本地关箱，也不会向主机/队友发送 `ContainerInteractionPacket(Close)` 同步包，联机全员视角都会看到容器保持打开。
-- **F12 三语菜单**：支持 **English**（默认）、**中文**、**Русский** 实时切换，提供模组总开关与**搜刮结束后恢复姿态**开关（默认开启，保持原版搜完矮箱子后自动站起的体验）。
+- **支持 Fika 联机与防卡死保护**：
+  - 拦截发生在 `FikaPlayer` 的关闭回调（`LootableContainerInteractionHandler.Handle`）执行前，客户端既不会本地关箱，也不会向主机/队友发送 `ContainerInteractionPacket(Close)` 同步包，联机全员视角都会看到容器保持打开。
+  - **排除空投箱**（默认开启）：不对空投箱阻止自动关闭，避免联机或未装 `SearchOpenContainers` 时空投交互异常。
+  - **`Interacting` 状态卡死自愈**：关闭背包时若发现容器仍处于 `EDoorState.Interacting`，自动回退原版关闭回调同步复位；准星对准卡在 `Interacting` 状态超过 5 秒的容器时，自动复位为 `EDoorState.Shut` 并刷新交互菜单。
+- **F12 三语菜单**：支持 **English**（默认）、**中文**、**Русский** 实时切换，提供模组总开关、**搜刮结束后恢复姿态**开关与**排除空投箱**开关。
 
 ## 安装方法
 
 1. 关闭游戏。
-2. 从 [Releases](https://github.com/SakurabaMio/SPT-LeaveContainersOpen/releases) 下载 `LeaveContainersOpen-1.0.0.zip`，直接解压到游戏根目录（使 `LeaveContainersOpen.dll` 位于 `BepInEx\plugins\LeaveContainersOpen.dll`）。
+2. 从 [Releases](https://github.com/SakurabaMio/SPT-LeaveContainersOpen/releases) 下载 `LeaveContainersOpen-1.1.0.zip`，直接解压到游戏根目录（使 `LeaveContainersOpen.dll` 位于 `BepInEx\plugins\LeaveContainersOpen.dll`）。
 3. 启动游戏后按 `F12` 即可在 **Leave Containers Open** 分类中调整配置。
 
 ## 构建方法
@@ -29,7 +32,7 @@
 .\build.ps1
 ```
 
-编译产物位于 `artifacts\bin\LeaveContainersOpen.dll`，运行 `.\package.ps1` 会生成 `artifacts\dist\LeaveContainersOpen-1.0.0.zip`。
+编译产物位于 `artifacts\bin\LeaveContainersOpen.dll`，运行 `.\package.ps1` 会生成 `artifacts\dist\LeaveContainersOpen-1.1.0.zip`。
 
 ## 开源协议
 

@@ -1,14 +1,108 @@
 using System;
 using System.Reflection;
+using Comfort.Common;
 using EFT;
 using EFT.Interactive;
+using EFT.InventoryLogic;
 using EFT.SynchronizableObjects;
+using EFT.UI;
 using HarmonyLib;
+using Il2CppInterop.Runtime;
+using SPTushonka.Reflection.Patching;
 using UnityEngine;
 
 namespace LeaveContainersOpen
 {
-    internal static class Patches
+    internal static class ContainerHelpers
+    {
+        internal static bool IsAirdropContainer(LootableContainer container)
+        {
+            return container != null && container.GetComponentInParent<AirdropSynchronizableObject>() != null;
+        }
+    }
+
+    internal sealed class ContainerOpenPatch : ModulePatch
+    {
+        protected override MethodBase GetTargetMethod()
+        {
+            return AccessTools.Method(
+                typeof(InteractionContextHelper),
+                nameof(InteractionContextHelper.OnContainerOpen),
+                new[]
+                {
+                    typeof(GamePlayerOwner),
+                    typeof(Il2CppSystem.Action),
+                    typeof(LootableContainer),
+                    typeof(float)
+                });
+        }
+
+        [PatchPrefix]
+        public static void Prefix(GamePlayerOwner owner, ref Il2CppSystem.Action callback, LootableContainer lootableContainer)
+        {
+            try
+            {
+                if (Plugin.Enabled == null || !Plugin.Enabled.Value)
+                    return;
+
+                if (owner == null || callback == null)
+                    return;
+
+                if (Plugin.ExcludeAirdrops != null && Plugin.ExcludeAirdrops.Value && ContainerHelpers.IsAirdropContainer(lootableContainer))
+                    return;
+
+                Il2CppSystem.Action originalCallback = callback;
+                callback = new Action(() => HandleContainerClosed(owner, originalCallback));
+            }
+            catch (Exception ex)
+            {
+                Plugin.LogError("ContainerOpenPatch.Prefix failed: " + ex);
+            }
+        }
+
+        private static void HandleContainerClosed(GamePlayerOwner owner, Il2CppSystem.Action originalCallback)
+        {
+            try
+            {
+                if (Plugin.Enabled == null || !Plugin.Enabled.Value)
+                {
+                    if (originalCallback != null)
+                        originalCallback.Invoke();
+                    return;
+                }
+
+                if (owner == null)
+                    return;
+
+                Player player = owner.Player;
+                if (player == null)
+                    return;
+
+                MovementContext movementContext = player.MovementContext;
+                if (movementContext == null)
+                    return;
+
+                // Vanilla closes the container AND restores LevelOnApproachStart in the same callback.
+                // Skip closing the container while preserving (or clearing) the saved approach pose level.
+                // Do not fall back to closing if DoorState is still Interacting; let the open animation
+                // finish naturally, or let the 5s stuck recovery reset it to Shut if truly stuck.
+                if (movementContext.LevelOnApproachStart > 0f)
+                {
+                    if (Plugin.RestorePoseAfterLooting != null && Plugin.RestorePoseAfterLooting.Value)
+                    {
+                        movementContext.SetPoseLevel(movementContext.LevelOnApproachStart, false);
+                    }
+                    movementContext.LevelOnApproachStart = -1f;
+                }
+            }
+            catch (Exception ex)
+            {
+                Plugin.LogError("HandleContainerClosed failed: " + ex);
+            }
+        }
+    }
+
+    internal sealed class ContainerMenuPatch : ModulePatch
     {
         private const float StuckTimeoutSeconds = 5.0f;
 
@@ -16,41 +110,89 @@ namespace LeaveContainersOpen
         private static GamePlayerOwner _stuckOwner;
         private static float _stuckFirstSeenTime;
 
-        internal static void Install(Harmony harmony)
+        protected override MethodBase GetTargetMethod()
         {
-            MethodInfo onContainerOpen = AccessTools.DeclaredMethod(
+            return AccessTools.Method(
                 typeof(InteractionContextHelper),
-                "OnContainerOpen",
-                new[]
-                {
-                    typeof(GamePlayerOwner),
-                    typeof(Action),
-                    typeof(LootableContainer),
-                    typeof(float)
-                });
-
-            if (onContainerOpen == null)
-                throw new MissingMethodException(typeof(InteractionContextHelper).FullName, "OnContainerOpen");
-
-            MethodInfo getContainerActions = AccessTools.DeclaredMethod(
-                typeof(InteractionContextHelper),
-                "GetAvailableActions",
+                nameof(InteractionContextHelper.GetAvailableActions),
                 new[]
                 {
                     typeof(GamePlayerOwner),
                     typeof(LootableContainer)
                 });
+        }
 
-            if (getContainerActions == null)
-                throw new MissingMethodException(typeof(InteractionContextHelper).FullName, "GetAvailableActions(GamePlayerOwner, LootableContainer)");
+        [PatchPrefix]
+        public static void Prefix(GamePlayerOwner owner, LootableContainer container)
+        {
+            try
+            {
+                if (Plugin.Enabled == null || !Plugin.Enabled.Value)
+                {
+                    ClearCandidate();
+                    return;
+                }
 
-            harmony.Patch(
-                onContainerOpen,
-                prefix: new HarmonyMethod(typeof(Patches), "BeforeContainerOpen"));
+                if (container == null || container.DoorState != EDoorState.Interacting)
+                {
+                    if (container != null && container == _stuckCandidate)
+                        ClearCandidate();
+                    return;
+                }
 
-            harmony.Patch(
-                getContainerActions,
-                prefix: new HarmonyMethod(typeof(Patches), "BeforeGetContainerActions"));
+                float now = Time.unscaledTime;
+                if (_stuckCandidate != container)
+                {
+                    _stuckCandidate = container;
+                    _stuckOwner = owner;
+                    _stuckFirstSeenTime = now;
+                    return;
+                }
+
+                if (now - _stuckFirstSeenTime >= StuckTimeoutSeconds)
+                {
+                    RecoverStuckContainer(owner, container, false);
+                }
+            }
+            catch (Exception ex)
+            {
+                ClearCandidate();
+                Plugin.LogError("ContainerMenuPatch.Prefix failed: " + ex);
+            }
+        }
+
+        [PatchPostfix]
+        public static void Postfix(ref AvailableInteractionState __result, GamePlayerOwner owner, LootableContainer container)
+        {
+            try
+            {
+                if (Plugin.Enabled == null || !Plugin.Enabled.Value)
+                    return;
+
+                if (__result == null || __result.Actions == null || owner == null || container == null)
+                    return;
+
+                if (container.DoorState != EDoorState.Open)
+                    return;
+
+                if (Plugin.ExcludeAirdrops != null && Plugin.ExcludeAirdrops.Value && ContainerHelpers.IsAirdropContainer(container))
+                    return;
+
+                // Directly open the loot UI without calling ExecuteInteraction(Open),
+                // avoiding EFT's LootableContainer ProgressTime bug that can stick DoorState at Interacting.
+                InteractionAction searchAction = new InteractionAction
+                {
+                    Name = "Search",
+                    Disabled = !container.Operatable,
+                    Action = new Action(() => SearchOpenContainer(owner, container))
+                };
+
+                __result.Actions.Insert(0, searchAction);
+            }
+            catch (Exception ex)
+            {
+                Plugin.LogError("ContainerMenuPatch.Postfix failed: " + ex);
+            }
         }
 
         internal static void ResetState()
@@ -89,69 +231,67 @@ namespace LeaveContainersOpen
             }
         }
 
-        private static void BeforeContainerOpen(GamePlayerOwner owner, ref Action callback, LootableContainer lootableContainer)
+        private static void SearchOpenContainer(GamePlayerOwner owner, LootableContainer container)
         {
             try
             {
-                if (Plugin.Enabled == null || !Plugin.Enabled.Value)
+                if (owner == null || container == null)
                     return;
 
-                if (owner == null || callback == null)
+                Player player = owner.Player;
+                if (player == null)
                     return;
 
-                if (Plugin.ExcludeAirdrops != null && Plugin.ExcludeAirdrops.Value && IsAirdropContainer(lootableContainer))
+                ItemController itemOwner = container.ItemOwner;
+                if (itemOwner == null)
+                {
+                    Plugin.LogError(container.name + " has no item owner");
                     return;
+                }
 
-                Action originalCallback = callback;
-                callback = new CloseInventoryHandler(owner, lootableContainer, originalCallback).Handle;
+                IItemOwner lootOwner = itemOwner.TryCast<IItemOwner>();
+                if (lootOwner == null)
+                {
+                    Plugin.LogError(container.name + " item owner does not implement IItemOwner");
+                    return;
+                }
+
+                Callback interactCallback = DelegateSupport.ConvertDelegate<Callback>(new Action<IResult>(result =>
+                {
+                    try
+                    {
+                        if (result != null && result.Failed)
+                        {
+                            Plugin.LogError(result.Error);
+                            return;
+                        }
+
+                        CompoundItem rootItem = itemOwner.RootItem as CompoundItem;
+                        if (rootItem == null)
+                            return;
+
+                        Il2CppSystem.Action noOpCallback = new Action(() => { });
+                        owner.ShowInventoryScreenLoot(rootItem, noOpCallback, false);
+
+                        IStatisticsManager stats = player.StatisticsManager;
+                        if (stats != null)
+                        {
+                            stats.OnInteractWithLootContainer(rootItem);
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        Plugin.LogError("SearchOpenContainer callback failed: " + ex);
+                    }
+                }));
+
+                player.SaveInteractionRayInfo();
+                player.Interact(lootOwner, interactCallback);
             }
             catch (Exception ex)
             {
-                Plugin.LogError("BeforeContainerOpen failed: " + ex);
+                Plugin.LogError("SearchOpenContainer failed: " + ex);
             }
-        }
-
-        private static void BeforeGetContainerActions(GamePlayerOwner owner, LootableContainer container)
-        {
-            try
-            {
-                if (Plugin.Enabled == null || !Plugin.Enabled.Value)
-                {
-                    ClearCandidate();
-                    return;
-                }
-
-                if (container == null || container.DoorState != EDoorState.Interacting)
-                {
-                    if (container != null && container == _stuckCandidate)
-                        ClearCandidate();
-                    return;
-                }
-
-                float now = Time.unscaledTime;
-                if (_stuckCandidate != container)
-                {
-                    _stuckCandidate = container;
-                    _stuckOwner = owner;
-                    _stuckFirstSeenTime = now;
-                    return;
-                }
-
-                if (now - _stuckFirstSeenTime >= StuckTimeoutSeconds)
-                {
-                    RecoverStuckContainer(owner, container, false);
-                }
-            }
-            catch (Exception ex)
-            {
-                ClearCandidate();
-                Plugin.LogError("BeforeGetContainerActions failed: " + ex);
-            }
-        }
-
-        private static bool IsAirdropContainer(LootableContainer container)
-        {
-            return container != null && container.GetComponentInParent<AirdropSynchronizableObject>() != null;
         }
 
         private static void RecoverStuckContainer(GamePlayerOwner owner, LootableContainer container, bool refreshCast)
@@ -175,69 +315,6 @@ namespace LeaveContainersOpen
             _stuckCandidate = null;
             _stuckOwner = null;
             _stuckFirstSeenTime = 0f;
-        }
-
-        private sealed class CloseInventoryHandler
-        {
-            private readonly GamePlayerOwner _owner;
-            private readonly LootableContainer _container;
-            private readonly Action _originalCallback;
-
-            internal CloseInventoryHandler(GamePlayerOwner owner, LootableContainer container, Action originalCallback)
-            {
-                _owner = owner;
-                _container = container;
-                _originalCallback = originalCallback;
-            }
-
-            internal void Handle()
-            {
-                try
-                {
-                    if (Plugin.Enabled == null || !Plugin.Enabled.Value)
-                    {
-                        if (_originalCallback != null)
-                            _originalCallback();
-                        return;
-                    }
-
-                    // If the container is still stuck in Interacting when exiting inventory,
-                    // fall back to vanilla close callback so both local and Fika peers reset to Shut.
-                    if (_container != null && _container.DoorState == EDoorState.Interacting)
-                    {
-                        Plugin.LogWarning("Container still in Interacting state on inventory close; falling back to vanilla close: " + _container.Id);
-                        if (_originalCallback != null)
-                            _originalCallback();
-                        return;
-                    }
-
-                    if (_owner == null)
-                        return;
-
-                    Player player = _owner.Player;
-                    if (player == null)
-                        return;
-
-                    MovementContext movementContext = player.MovementContext;
-                    if (movementContext == null)
-                        return;
-
-                    // Vanilla closes the container AND restores LevelOnApproachStart in the same callback.
-                    // Skip closing the container while preserving (or clearing) the saved approach pose level.
-                    if (movementContext.LevelOnApproachStart > 0f)
-                    {
-                        if (Plugin.RestorePoseAfterLooting != null && Plugin.RestorePoseAfterLooting.Value)
-                        {
-                            movementContext.SetPoseLevel(movementContext.LevelOnApproachStart, false);
-                        }
-                        movementContext.LevelOnApproachStart = -1f;
-                    }
-                }
-                catch (Exception ex)
-                {
-                    Plugin.LogError("CloseInventoryHandler.Handle failed: " + ex);
-                }
-            }
         }
     }
 }

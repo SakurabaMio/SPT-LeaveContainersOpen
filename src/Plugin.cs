@@ -1,21 +1,17 @@
 using System;
-using System.Reflection;
 using System.Threading;
 using BepInEx;
 using BepInEx.Configuration;
 using BepInEx.Logging;
-using HarmonyLib;
-
-[assembly: AssemblyVersion("1.1.0.0")]
-[assembly: AssemblyFileVersion("1.1.0.0")]
-[assembly: AssemblyTitle("Leave Containers Open")]
-[assembly: AssemblyCompany("SakurabaMio")]
+using BepInEx.Unity.IL2CPP;
+using SPTushonka.Reflection.Patching;
 
 namespace LeaveContainersOpen
 {
-    [BepInPlugin(Id, "Leave Containers Open", "1.1.0")]
+    [BepInPlugin(Id, "Leave Containers Open", "2.0.0")]
+    [BepInDependency("com.sptushonka.core")]
     [BepInProcess("EscapeFromTarkov.exe")]
-    public sealed class Plugin : BaseUnityPlugin
+    public sealed class Plugin : BasePlugin
     {
         internal const string Id = "com.mio.spt.leavecontainersopen";
 
@@ -25,29 +21,62 @@ namespace LeaveContainersOpen
         internal static ConfigEntry<bool> ExcludeAirdrops;
 
         private static ManualLogSource _logger;
+        private static int _languageDirty;
+        private static string _lastLanguage;
 
-        private Harmony _harmony;
-        private int _languageDirty;
-        private string _lastLanguage;
+        private ContainerOpenPatch _containerOpenPatch;
+        private ContainerMenuPatch _containerMenuPatch;
+        private RuntimeBehaviour _runtimeBehaviour;
 
-        private void Awake()
+        public override void Load()
         {
-            _logger = Logger;
+            _logger = Log;
             Configure();
 
-            _harmony = new Harmony(Id);
+            _containerOpenPatch = new ContainerOpenPatch();
+            _containerMenuPatch = new ContainerMenuPatch();
+
             try
             {
-                Patches.Install(_harmony);
-                Config.SettingChanged += OnSettingChanged;
-                Logger.LogInfo("Leave Containers Open loaded.");
+                _containerOpenPatch.Enable();
+                _containerMenuPatch.Enable();
+                ModulePatch.Summarise("Leave Containers Open");
             }
             catch (Exception ex)
             {
-                _harmony.UnpatchSelf();
-                _harmony = null;
-                Logger.LogError("Failed to install patches: " + ex);
+                _logger.LogError("Failed to enable patches: " + ex);
             }
+
+            Config.SettingChanged += OnSettingChanged;
+            _runtimeBehaviour = AddComponent<RuntimeBehaviour>();
+            _logger.LogInfo("Leave Containers Open 2.0.0 loaded.");
+        }
+
+        public override bool Unload()
+        {
+            Config.SettingChanged -= OnSettingChanged;
+            ContainerMenuPatch.ResetState();
+
+            if (_runtimeBehaviour != null)
+            {
+                UnityEngine.Object.Destroy(_runtimeBehaviour);
+                _runtimeBehaviour = null;
+            }
+
+            try
+            {
+                if (_containerMenuPatch != null)
+                    _containerMenuPatch.Disable();
+                if (_containerOpenPatch != null)
+                    _containerOpenPatch.Disable();
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning("Error disabling patches during unload: " + ex.Message);
+            }
+
+            Localization.Clear();
+            return base.Unload();
         }
 
         private void Configure()
@@ -74,14 +103,14 @@ namespace LeaveContainersOpen
                 "General",
                 "Enabled",
                 true,
-                "Prevent lootable containers from automatically closing when exiting the loot inventory screen. You can still close them manually via the Close interaction.",
+                "Keep lootable containers open after exiting the loot inventory screen, and allow directly searching already-open containers without closing them first.",
                 null,
                 90,
                 "常规", "General", "Основные",
                 "启用容器保持打开", "Enable Leave Containers Open", "Оставлять контейнеры открытыми",
-                "搜刮容器并关闭背包界面后，阻止原版自动关闭容器，使其保持打开状态（仍可通过交互菜单的“关闭”按钮手动关上）。",
-                "Prevent lootable containers from automatically closing when exiting the loot inventory screen. You can still close them manually via the Close interaction.",
-                "Не закрывать контейнеры с лутом автоматически при выходе из экрана инвентаря. Вы по-прежнему можете закрыть их вручную через меню взаимодействия «Закрыть».");
+                "搜刮容器并关闭背包界面后保持打开状态，并允许直接搜索已打开的容器（无需先手动关闭；仍可通过交互菜单的“关闭”按钮手动关上）。",
+                "Keep lootable containers open after exiting the loot inventory screen, and allow directly searching already-open containers without closing them first. Manual Close still works.",
+                "Оставлять контейнеры открытыми после выхода из экрана инвентаря и разрешить повторный обыск уже открытых контейнеров без закрытия. Ручное закрытие по-прежнему работает.");
 
             RestorePoseAfterLooting = BindSetting(
                 "General",
@@ -100,14 +129,14 @@ namespace LeaveContainersOpen
                 "General",
                 "ExcludeAirdrops",
                 true,
-                "Keep vanilla auto-close behavior for airdrop crates instead of leaving them open. Helps prevent interaction issues with airdrops in co-op or without SearchOpenContainers.",
+                "Leave airdrop crates completely vanilla (auto-close after looting and do not inject Search on open airdrops).",
                 null,
                 70,
                 "常规", "General", "Основные",
                 "排除空投箱", "Exclude Airdrop Crates", "Исключить аирдропы",
-                "不对空投箱阻止自动关闭，使其保持原版搜完自动关闭的行为。可避免联机或未安装 SearchOpenContainers 时空投无法再次交互的问题。",
-                "Keep vanilla auto-close behavior for airdrop crates instead of leaving them open. Helps prevent interaction issues with airdrops in co-op or without SearchOpenContainers.",
-                "Сохранить стандартное автозакрытие для аирдропов вместо того, чтобы оставлять их открытыми. Помогает избежать проблем со взаимодействием в коопе или без SearchOpenContainers.");
+                "不对空投箱进行干预（保持原版搜完自动关闭，也不对已打开的空投注入“搜索”按钮），避免联机或空投交互异常。",
+                "Leave airdrop crates completely vanilla (auto-close after looting and do not inject Search on open airdrops). Helps prevent interaction issues with airdrops.",
+                "Оставить аирдропы полностью стандартными (автозакрытие после лута и без добавления кнопки «Обыскать» для открытых аирдропов). Помогает избежать проблем со взаимодействием.");
         }
 
         private ConfigEntry<T> BindSetting<T>(
@@ -145,10 +174,8 @@ namespace LeaveContainersOpen
             }
         }
 
-        private void Update()
+        internal static void ProcessPendingLanguageRefresh()
         {
-            Patches.TickStuckRecovery();
-
             if (Interlocked.Exchange(ref _languageDirty, 0) == 0)
                 return;
 
@@ -159,20 +186,6 @@ namespace LeaveContainersOpen
                 Localization.ApplyAll();
                 Localization.RefreshConfigurationManager();
             }
-        }
-
-        private void OnDestroy()
-        {
-            Config.SettingChanged -= OnSettingChanged;
-            Patches.ResetState();
-
-            if (_harmony != null)
-            {
-                _harmony.UnpatchSelf();
-                _harmony = null;
-            }
-
-            Localization.Clear();
         }
 
         internal static void LogInfo(string msg)

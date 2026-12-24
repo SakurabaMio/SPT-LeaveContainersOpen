@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Reflection;
+using BepInEx;
 using BepInEx.Configuration;
+using BepInEx.Unity.IL2CPP;
 using HarmonyLib;
 
 namespace LeaveContainersOpen
@@ -22,6 +24,8 @@ namespace LeaveContainersOpen
         internal const string LangEn = "English";
         internal const string LangZh = "中文";
         internal const string LangRu = "Русский";
+
+        private const string ConfigManagerGuid = "com.bepis.bepinex.configurationmanager";
 
         internal enum MenuLang
         {
@@ -155,18 +159,16 @@ namespace LeaveContainersOpen
         {
             try
             {
-                Type cmType = AccessTools.TypeByName("ConfigurationManager.ConfigurationManager");
-                if (cmType == null)
+                if (!IL2CPPChainloader.Instance.Plugins.TryGetValue(ConfigManagerGuid, out PluginInfo cmInfo))
                     return;
 
-                UnityEngine.Object cmInstance = UnityEngine.Object.FindObjectOfType(cmType);
-                if (cmInstance == null)
+                if (cmInfo.Instance == null)
                     return;
 
-                MethodInfo buildMethod = AccessTools.Method(cmType, "BuildSettingList");
+                MethodInfo buildMethod = AccessTools.Method(cmInfo.Instance.GetType(), "BuildSettingList");
                 if (buildMethod != null)
                 {
-                    buildMethod.Invoke(cmInstance, null);
+                    buildMethod.Invoke(cmInfo.Instance, null);
                 }
             }
             catch (Exception ex)

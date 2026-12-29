@@ -2,7 +2,7 @@
 
 English | [简体中文](README.zh-CN.md)
 
-*(Looking for SPT 4.1.x? See the [`spt-4.1`](https://github.com/SakurabaMio/SPT-LeaveContainersOpen/tree/spt-4.1) branch or `v1.1.0` release.)*
+*Playing SPT 4.1.6? Download the [v2.1.0 build for SPT 4.1.6](https://github.com/SakurabaMio/SPT-LeaveContainersOpen/releases/tag/v2.1.0-spt4.1) or see the [`spt-4.1` branch](https://github.com/SakurabaMio/SPT-LeaveContainersOpen/tree/spt-4.1).*
 
 Ever cleared a hallway in Dorms or Resort, opened five filing cabinets in a row, got distracted by a distant gunshot—and then spent the next 30 seconds re-checking the exact same drawers because your PMC dutifully shut every single one of them behind you?
 

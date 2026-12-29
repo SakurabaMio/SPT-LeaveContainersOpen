@@ -2,7 +2,7 @@
 
 [English](README.md) | 简体中文
 
-*（需要 SPT 4.1.x 版本？请前往 [`spt-4.1`](https://github.com/SakurabaMio/SPT-LeaveContainersOpen/tree/spt-4.1) 分支或 `v1.1.0` Release。）*
+*SPT 4.1.6 用户请下载 [v2.1.0 的 4.1.6 适配版](https://github.com/SakurabaMio/SPT-LeaveContainersOpen/releases/tag/v2.1.0-spt4.1)，或查看 [`spt-4.1` 分支](https://github.com/SakurabaMio/SPT-LeaveContainersOpen/tree/spt-4.1)。*
 
 适用于 SPT 5.0.0（EFT `1.3.5.1.48982` / BepInEx 6 IL2CPP）的客户端模组，用于阻止在搜刮完容器、关闭背包界面时自动把容器关上，并内置了**直接搜索已打开容器**的功能。
 

@@ -7,11 +7,11 @@ param(
 $ErrorActionPreference = 'Stop'
 & (Join-Path $PSScriptRoot 'build.ps1') -GamePath $GamePath | Out-Null
 
-$version = '1.1.0'
+$version = '2.1.0'
 $dllPath = Join-Path $PSScriptRoot 'artifacts\bin\LeaveContainersOpen.dll'
 $stageRoot = Join-Path $PSScriptRoot 'artifacts\package'
 $pluginsDir = Join-Path $stageRoot 'BepInEx\plugins'
-$zipPath = Join-Path $PSScriptRoot ('artifacts\dist\LeaveContainersOpen-' + $version + '.zip')
+$zipPath = Join-Path $PSScriptRoot ('artifacts\dist\LeaveContainersOpen-' + $version + '-SPT4.1.zip')
 
 if (Test-Path -LiteralPath $stageRoot) {
     Remove-Item -LiteralPath $stageRoot -Recurse -Force

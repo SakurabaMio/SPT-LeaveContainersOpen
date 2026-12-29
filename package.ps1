@@ -7,7 +7,7 @@ param(
 $ErrorActionPreference = 'Stop'
 & (Join-Path $PSScriptRoot 'build.ps1') -Configuration $Configuration | Out-Null
 
-$version = '2.0.0'
+$version = '2.1.0'
 $binDir = Join-Path $PSScriptRoot 'artifacts\bin'
 $dllPath = Join-Path $binDir 'LeaveContainersOpen.dll'
 $pdbPath = Join-Path $binDir 'LeaveContainersOpen.pdb'

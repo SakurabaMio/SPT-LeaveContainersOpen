@@ -8,15 +8,18 @@ using SPTushonka.Reflection.Patching;
 
 namespace LeaveContainersOpen
 {
-    [BepInPlugin(Id, "Leave Containers Open", "2.0.0")]
+    [BepInPlugin(Id, "Leave Containers Open", "2.1.0")]
     [BepInDependency("com.sptushonka.core")]
+    [BepInDependency(OrbitId, BepInDependency.DependencyFlags.SoftDependency)]
     [BepInProcess("EscapeFromTarkov.exe")]
     public sealed class Plugin : BasePlugin
     {
         internal const string Id = "com.mio.spt.leavecontainersopen";
+        private const string OrbitId = "com.chazut.orbit";
 
         internal static ConfigEntry<string> Language;
         internal static ConfigEntry<bool> Enabled;
+        internal static ConfigEntry<bool> KeepBotContainersOpen;
         internal static ConfigEntry<bool> RestorePoseAfterLooting;
         internal static ConfigEntry<bool> ExcludeAirdrops;
 
@@ -26,6 +29,8 @@ namespace LeaveContainersOpen
 
         private ContainerOpenPatch _containerOpenPatch;
         private ContainerMenuPatch _containerMenuPatch;
+        private BotLootPatch _botLootPatch;
+        private OrbitLootPatch _orbitLootPatch;
         private RuntimeBehaviour _runtimeBehaviour;
 
         public override void Load()
@@ -40,16 +45,39 @@ namespace LeaveContainersOpen
             {
                 _containerOpenPatch.Enable();
                 _containerMenuPatch.Enable();
-                ModulePatch.Summarise("Leave Containers Open");
             }
             catch (Exception ex)
             {
                 _logger.LogError("Failed to enable patches: " + ex);
             }
 
+            try
+            {
+                _botLootPatch = new BotLootPatch();
+                _botLootPatch.Enable();
+            }
+            catch (Exception ex)
+            {
+                LogWarning("Could not patch BotLootOpener.Interact: " + ex);
+            }
+
+            if (IL2CPPChainloader.Instance.Plugins.TryGetValue(OrbitId, out PluginInfo orbit) && orbit.Instance != null)
+            {
+                try
+                {
+                    _orbitLootPatch = new OrbitLootPatch(orbit.Instance.GetType().Assembly);
+                    _orbitLootPatch.Enable();
+                }
+                catch (Exception ex)
+                {
+                    LogWarning("Could not patch ORBIT container closing: " + ex);
+                }
+            }
+
+            ModulePatch.Summarise("Leave Containers Open");
             Config.SettingChanged += OnSettingChanged;
             _runtimeBehaviour = AddComponent<RuntimeBehaviour>();
-            _logger.LogInfo("Leave Containers Open 2.0.0 loaded.");
+            _logger.LogInfo("Leave Containers Open 2.1.0 loaded.");
         }
 
         public override bool Unload()
@@ -63,16 +91,16 @@ namespace LeaveContainersOpen
                 _runtimeBehaviour = null;
             }
 
-            try
+            foreach (ModulePatch patch in new ModulePatch[] { _orbitLootPatch, _botLootPatch, _containerMenuPatch, _containerOpenPatch })
             {
-                if (_containerMenuPatch != null)
-                    _containerMenuPatch.Disable();
-                if (_containerOpenPatch != null)
-                    _containerOpenPatch.Disable();
-            }
-            catch (Exception ex)
-            {
-                _logger.LogWarning("Error disabling patches during unload: " + ex.Message);
+                try
+                {
+                    patch?.Disable();
+                }
+                catch (Exception ex)
+                {
+                    LogWarning("Error disabling patch during unload: " + ex.Message);
+                }
             }
 
             Localization.Clear();
@@ -111,6 +139,19 @@ namespace LeaveContainersOpen
                 "搜刮容器并关闭背包界面后保持打开状态，并允许直接搜索已打开的容器（无需先手动关闭；仍可通过交互菜单的“关闭”按钮手动关上）。",
                 "Keep lootable containers open after exiting the loot inventory screen, and allow directly searching already-open containers without closing them first. Manual Close still works.",
                 "Оставлять контейнеры открытыми после выхода из экрана инвентаря и разрешить повторный обыск уже открытых контейнеров без закрытия. Ручное закрытие по-прежнему работает.");
+
+            KeepBotContainersOpen = BindSetting(
+                "General",
+                "KeepBotContainersOpen",
+                true,
+                "Keep containers open after bots loot them. Applies to AI Scavs and PMCs, including ORBIT bots.",
+                null,
+                85,
+                "常规", "General", "Основные",
+                "人机搜刮后保持容器打开", "Keep Containers Open After Bot Looting", "Оставлять контейнеры открытыми после ботов",
+                "AI Scav 和 AI PMC 搜刮后会留下打开的容器。支持 ORBIT，遵循排除空投箱设置。",
+                "AI Scavs and PMCs leave containers open after looting. Supports ORBIT and respects Exclude Airdrop Crates.",
+                "Дикие и ЧВК под управлением ИИ оставляют контейнеры открытыми после обыска. Поддерживает ORBIT и учитывает настройку исключения аирдропов.");
 
             RestorePoseAfterLooting = BindSetting(
                 "General",

@@ -1,13 +1,10 @@
 using System;
 using System.Reflection;
-using Comfort.Common;
 using EFT;
 using EFT.Interactive;
-using EFT.InventoryLogic;
 using EFT.SynchronizableObjects;
 using EFT.UI;
 using HarmonyLib;
-using Il2CppInterop.Runtime;
 using SPTushonka.Reflection.Patching;
 using UnityEngine;
 
@@ -235,58 +232,18 @@ namespace LeaveContainersOpen
         {
             try
             {
-                if (owner == null || container == null)
+                if (owner == null || container == null || container.DoorState != EDoorState.Open || !container.Operatable)
                     return;
 
                 Player player = owner.Player;
-                if (player == null)
+                if (player == null || container.ItemOwner == null)
                     return;
 
-                ItemController itemOwner = container.ItemOwner;
-                if (itemOwner == null)
-                {
-                    Plugin.LogError(container.name + " has no item owner");
-                    return;
-                }
-
-                IItemOwner lootOwner = itemOwner.TryCast<IItemOwner>();
-                if (lootOwner == null)
-                {
-                    Plugin.LogError(container.name + " item owner does not implement IItemOwner");
-                    return;
-                }
-
-                Callback interactCallback = DelegateSupport.ConvertDelegate<Callback>(new Action<IResult>(result =>
-                {
-                    try
-                    {
-                        if (result != null && result.Failed)
-                        {
-                            Plugin.LogError(result.Error);
-                            return;
-                        }
-
-                        CompoundItem rootItem = itemOwner.RootItem as CompoundItem;
-                        if (rootItem == null)
-                            return;
-
-                        Il2CppSystem.Action noOpCallback = new Action(() => { });
-                        owner.ShowInventoryScreenLoot(rootItem, noOpCallback, false);
-
-                        IStatisticsManager stats = player.StatisticsManager;
-                        if (stats != null)
-                        {
-                            stats.OnInteractWithLootContainer(rootItem);
-                        }
-                    }
-                    catch (Exception ex)
-                    {
-                        Plugin.LogError("SearchOpenContainer callback failed: " + ex);
-                    }
-                }));
-
+                // Let other mods prepare their loot panels without replaying the lid interaction.
+                float initialDistance = Vector3.Distance(player.Transform.position, container.transform.position);
                 player.SaveInteractionRayInfo();
-                player.Interact(lootOwner, interactCallback);
+                Il2CppSystem.Action onClose = new Action(() => { });
+                InteractionContextHelper.OnContainerOpen(owner, onClose, container, initialDistance);
             }
             catch (Exception ex)
             {
